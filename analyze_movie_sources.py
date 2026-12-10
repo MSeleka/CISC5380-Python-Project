@@ -1,4 +1,4 @@
-# How does worldwide box office vary by movie source material?
+# Which source material earned the most worldwide box office revenue?
 
 from pathlib import Path
 
@@ -9,8 +9,8 @@ def main():
     # Look for both data files in the same folder as this script.
     folder = Path(__file__).resolve().parent
 
-    # Read the Excel sheet and the CSV into two pandas tables (Lecture 7, slide 49).
-    sources = pd.read_excel(folder / "movie_source.csv.xlsx")
+    # Read both CSV files into two pandas tables (Lecture 7, slide 49).
+    sources = pd.read_csv(folder / "movie_source.csv")
     box_office = pd.read_csv(folder / "tmdb_top_1000_movies.csv")
 
     # Pick the columns we need from each table (Lecture 7, slide 23).
@@ -22,27 +22,29 @@ def main():
     movies = pd.merge(sources, box_office, on="movie_id", how="left", validate="one_to_one")
     movies["source_material"] = movies["source_material"].fillna("Unclassified")
 
-    # Keep positive dollar amounts for the median. Movies with missing or zero
-    # revenue stay in the table so we can still count them.
+    # In this dataset, a zero or blank means we don't have a reported gross.
     revenue = movies["tmdb_worldwide_revenue"]
     movies["reported_revenue"] = revenue.where(revenue > 0)
 
-    # Group movies with the same source, like Book or Comic (Lecture 7, slides 45–46).
+    # size() counts every movie in the category, even if its revenue is missing.
     groups = movies.groupby("source_material")
-    summary = pd.DataFrame()
-    # size() counts all movies. count() skips the blanks in the revenue column.
-    summary["movie_count"] = groups.size()
-    summary["movies_with_revenue"] = groups["reported_revenue"].count()
+    summary = groups.size().to_frame(name="movie_count")
+    # Add the reported grosses. A category with no reported revenue stays blank.
+    summary["total_worldwide_revenue_usd"] = groups["reported_revenue"].sum(min_count=1)
 
-    # The median is the middle gross after sorting. For an even count, it averages
-    # the two middle grosses (Lecture 7 Ext, slide 26).
-    summary["median_worldwide_revenue_usd"] = groups["reported_revenue"].median()
-
-    # Put the largest groups first. The category names are saved with the numbers.
-    summary = summary.sort_values("movie_count", ascending=False, kind="stable")
+    # Put the highest total first. Keep the dollar amounts numeric in the CSV.
+    summary = summary.sort_values("total_worldwide_revenue_usd", ascending=False)
+    summary = summary.reset_index()
     output = folder / "source_material_summary.csv"
-    summary.to_csv(output)
-    print(summary.to_string(float_format="${:,.2f}".format))
+    summary.to_csv(output, index=False)
+
+    # Add dollar signs and commas for the table in Spyder.
+    print(summary.to_string(
+        index=False,
+        header=["Source material", "Movie count", "Total worldwide revenue (USD)"],
+        formatters={"total_worldwide_revenue_usd": "${:,.0f}".format},
+        na_rep="No reported revenue",
+    ))
     print(f"\nSaved results for {len(movies)} movies to {output.name}.")
 
 
